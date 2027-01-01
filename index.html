@@ -25,12 +25,11 @@ button{cursor:pointer}.main{background:var(--a);color:#fff}
 <main>
 <h1>⚔️ Science Battle</h1>
 <div id="msg">जुड़ रहा है...</div>
+
 <section id="home">
   <input id="name" placeholder="अपना नाम" maxlength="15">
   <p>विषय चुनें</p><div class="subs" id="subs"></div>
-  <p>सवालों की संख्या (10, 20, 30, 50 या खुद लिखें)</p>
-  <input id="count" type="number" min="1" max="100" value="10" list="n">
-  <datalist id="n"><option>10<option>20<option>30<option>50</datalist>
+  <p>मॉडल चुनें</p><div class="subs" id="models"></div>
   <button class="main" id="solo">अकेले खेलें (हर सवाल 1 मिनट)</button>
   <hr>
   <p class="sep">दोस्त के साथ (हर सवाल 10 मिनट)</p>
@@ -40,9 +39,10 @@ button{cursor:pointer}.main{background:var(--a);color:#fff}
 </section>
 
 <section id="solo-game" hidden>
-  <div class="bar"><span id="sn"></span><span id="sscore"></span></div>
+  <div class="bar"><span id="stotal"></span><span id="sscore"></span></div>
   <div class="bar"><span id="sqno"></span><span id="stime"></span></div>
   <h2 id="sq"></h2><div id="sopts"></div><p id="sstate"></p>
+  <button class="main" id="next">अगला सवाल</button>
 </section>
 <section id="solo-end" hidden>
   <h2 id="sres"></h2><p id="sfinal"></p>
@@ -68,7 +68,7 @@ import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase
 import {getAuth,signInAnonymously} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {getFirestore,doc,getDoc,getDocFromServer,setDoc,onSnapshot,runTransaction,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-// ▼▼ यहाँ अपना Firebase config डालें ▼▼
+// ▼▼ Firebase config ▼▼
 const firebaseConfig = {
   apiKey: "AIzaSyD9D04rIUSG3j3YwI6z2cV7KeDrrDnTdXk",
   authDomain: "science-battle-430e6.firebaseapp.com",
@@ -79,8 +79,12 @@ const firebaseConfig = {
 };
 // ▲▲ ▲▲
 
-const BANK={
-"भौतिक विज्ञान":`बल का SI मात्रक?|न्यूटन|जूल|वाट|पास्कल
+/* ===== सवाल यहाँ बदलें =====
+   हर लाइन: सवाल|सही जवाब|गलत 1|गलत 2|गलत 3
+   हर विषय में जितने चाहें मॉडल, हर मॉडल में जितने चाहें सवाल */
+const MODELS={
+"भौतिक विज्ञान":{
+"मॉडल 1":`बल का SI मात्रक?|न्यूटन|जूल|वाट|पास्कल
 ऊर्जा का SI मात्रक?|जूल|न्यूटन|वोल्ट|ओम
 प्रतिरोध का मात्रक?|ओम|एम्पियर|वोल्ट|वाट
 निर्वात में प्रकाश की चाल लगभग?|3×10⁸ m/s|3×10⁶ m/s|340 m/s|3×10¹⁰ m/s
@@ -90,7 +94,12 @@ F = ?|m × a|m / a|m + a|a / m
 आवृत्ति का मात्रक?|हर्ट्ज़|मीटर|सेकंड|कूलॉम
 ध्वनि किसमें नहीं चल सकती?|निर्वात|पानी|लोहा|हवा
 विद्युत धारा मापने का यंत्र?|अमीटर|वोल्टमीटर|थर्मामीटर|बैरोमीटर`,
-"रसायन विज्ञान":`पानी का सूत्र?|H₂O|CO₂|H₂O₂|O₂
+"मॉडल 2":`त्वरण का SI मात्रक?|मीटर/सेकंड²|मीटर|सेकंड|न्यूटन
+दाब का SI मात्रक?|पास्कल|न्यूटन|जूल|वाट
+कार्य का SI मात्रक?|जूल|वाट|न्यूटन|ओम`
+},
+"रसायन विज्ञान":{
+"मॉडल 1":`पानी का सूत्र?|H₂O|CO₂|H₂O₂|O₂
 साधारण नमक का सूत्र?|NaCl|KCl|NaOH|HCl
 सोने का प्रतीक?|Au|Ag|Go|Gd
 उदासीन विलयन का pH (25°C)?|7|0|1|14
@@ -100,7 +109,12 @@ F = ?|m × a|m / a|m + a|a / m
 सबसे हल्का तत्व?|हाइड्रोजन|हीलियम|ऑक्सीजन|लिथियम
 लोहे का प्रतीक?|Fe|Ir|I|Lo
 ऋण आवेश वाला कण?|इलेक्ट्रॉन|प्रोटॉन|न्यूट्रॉन|नाभिक`,
-"जीव विज्ञान":`कोशिका का पावरहाउस?|माइटोकॉन्ड्रिया|राइबोसोम|केन्द्रक|लाइसोसोम
+"मॉडल 2":`हवा में सबसे अधिक गैस?|नाइट्रोजन|ऑक्सीजन|हाइड्रोजन|कार्बन डाइऑक्साइड
+पानी का pH लगभग कितना है?|7|0|3|14
+सोडियम का प्रतीक?|Na|So|Sd|Sn`
+},
+"जीव विज्ञान":{
+"मॉडल 1":`कोशिका का पावरहाउस?|माइटोकॉन्ड्रिया|राइबोसोम|केन्द्रक|लाइसोसोम
 प्रकाश संश्लेषण कहाँ होता है?|क्लोरोप्लास्ट|माइटोकॉन्ड्रिया|केन्द्रक|रिक्तिका
 रक्त को पंप करने वाला अंग?|हृदय|फेफड़ा|यकृत|गुर्दा
 लाल रक्त कोशिका में क्या होता है?|हीमोग्लोबिन|क्लोरोफिल|केराटिन|इंसुलिन
@@ -110,7 +124,12 @@ DNA मुख्यतः कहाँ होता है?|केन्द्�
 रक्त छानने वाला अंग?|गुर्दा|हृदय|आमाशय|फेफड़ा
 पौधे में पानी ले जाता है?|ज़ाइलम|फ्लोएम|स्टोमेटा|कैम्बियम
 विटामिन C की कमी से रोग?|स्कर्वी|रिकेट्स|बेरीबेरी|रतौंधी`,
-"हिंदी":`'सूर्य' का पर्यायवाची?|दिनकर|निशाकर|जलज|पवन
+"मॉडल 2":`मानव हृदय में कक्ष कितने होते हैं?|चार|दो|तीन|पाँच
+सबसे बड़ी धमनी?|महाधमनी|फुफ्फुसीय धमनी|वृक्क धमनी|यकृत धमनी
+दाँत किस खनिज से बने होते हैं?|कैल्शियम|लोहा|सोडियम|तांबा`
+},
+"हिंदी":{
+"मॉडल 1":`'सूर्य' का पर्यायवाची?|दिनकर|निशाकर|जलज|पवन
 'दिन' का विलोम?|रात|सुबह|शाम|प्रकाश
 'लड़का' का बहुवचन?|लड़के|लड़की|लड़कपन|लड़कियाँ
 संज्ञा के बदले आने वाला शब्द?|सर्वनाम|विशेषण|क्रिया|अव्यय
@@ -120,7 +139,12 @@ DNA मुख्यतः कहाँ होता है?|केन्द्�
 'अमृत' का विलोम?|विष|सुधा|जल|दूध
 हिंदी किस लिपि में लिखी जाती है?|देवनागरी|रोमन|गुरुमुखी|ब्राह्मी
 'वह धीरे चलता है' में क्रिया-विशेषण?|धीरे|वह|चलता|है`,
-"अंग्रेजी":`Plural of "child"?|children|childs|childes|childrens
+"मॉडल 2":`'पुस्तक' का पर्यायवाची?|किताब|कलम|कागज़|मेज़
+'अच्छा' का विलोम?|बुरा|सुंदर|भला|तेज़
+'पानी' का पर्यायवाची?|जल|अग्नि|पवन|धरती`
+},
+"अंग्रेजी":{
+"मॉडल 1":`Plural of "child"?|children|childs|childes|childrens
 Past tense of "go"?|went|goed|gone|going
 Opposite of "ancient"?|modern|old|early|past
 Synonym of "happy"?|joyful|angry|tired|weak
@@ -129,60 +153,68 @@ ___ apple a day keeps the doctor away.|An|A|The|No
 Which word is a noun?|honesty|quickly|bright|run
 Comparative of "good"?|better|gooder|best|more good
 He is good ___ math.|at|on|to|of
-Correct spelling?|receive|recieve|receeve|receve`};
-const SUBJECTS=["गणित",...Object.keys(BANK)];
+Correct spelling?|receive|recieve|receeve|receve`,
+"मॉडल 2":`Plural of "mouse"?|mice|mouses|mices|mousies
+Opposite of "early"?|late|soon|first|quick
+Past tense of "eat"?|ate|eaten|eats|eating`
+}
+};
+
+const SUBJECTS=Object.keys(MODELS);
 
 const $=id=>document.getElementById(id);
 const say=t=>$("msg").textContent=t;
 const fail=e=>say("समस्या: "+(e.code||e.message));
 const show=id=>["home","wait","game","end","solo-game","solo-end"].forEach(s=>$(s).hidden=s!==id);
-$("subs").innerHTML=SUBJECTS.map((s,i)=>`<label><input type="radio" name="sub" value="${s}" ${i?"":"checked"}> ${s}</label>`).join("");
-
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 const rnd=(a,b)=>a+Math.floor(Math.random()*(b-a+1));
 const myName=()=>$("name").value.trim()||"खिलाड़ी";
 const subject=()=>document.querySelector("#subs input:checked").value;
-const count=()=>Math.min(100,Math.max(1,+$("count").value||10));
+const model=()=>document.querySelector("#models input:checked").value;
+const mmss=ms=>{const s=Math.floor(ms/1000);return `${s/60|0}:${String(s%60).padStart(2,"0")}`};
 
-function mathQ(){
-  const a=rnd(3,30),b=rnd(3,15),t=rnd(0,2);
-  const r=[a+b*a,a*b,a][t];
-  const text=[`${a} + ${b} × ${a} = ?`,`${a} × ${b} = ?`,`${a*b} ÷ ${b} = ?`][t];
-  return [text,r,r+b,r-2,r+1].map(String);
+function renderModels(){
+  const s=subject();
+  $("models").innerHTML=Object.keys(MODELS[s]).map((m,i)=>
+    `<label><input type="radio" name="mdl" value="${m}" ${i?"":"checked"}> ${m}</label>`).join("");
 }
-function build(sub,n){
-  let pool=[];
-  if(BANK[sub])BANK[sub].split("\n").forEach(l=>pool.push([sub,...l.split("|")]));
-  else for(let i=0;i<n;i++)pool.push([sub,...mathQ()]);
-  return shuffle(pool).slice(0,n).map(([s,q,right,...w])=>{
+$("subs").innerHTML=SUBJECTS.map((s,i)=>
+  `<label><input type="radio" name="sub" value="${s}" ${i?"":"checked"}> ${s}</label>`).join("");
+$("subs").onchange=renderModels;
+renderModels();
+
+// मॉडल के सवाल तैयार करना (क्रम वही रहता है, विकल्प मिश्रित होते हैं)
+function parse(sub,m){
+  return MODELS[sub][m].split("\n").filter(l=>l.trim()).map(l=>{
+    const [q,right,...w]=l.split("|");
     const o=shuffle([right,...w]);
-    return {s,q,o,a:o.indexOf(right)};
+    return {s:sub,q,o,a:o.indexOf(right)};
   });
 }
 
-/* ========== अकेले खेलें (Firebase नहीं चाहिए) ========== */
-let sq=[],si=0,sscore=0,sTimer,sLeft,answered=false,sname="";
+/* ========== अकेले खेलें ========== */
+let sq=[],si=0,sscore=0,sTimer,gTimer,sLeft,answered=false,sStart=0,sname="";
 
 $("solo").onclick=()=>{
-  const n=count();
-  sq=build(subject(),n);
-  if(sq.length<n)say(`इस विषय में ${sq.length} सवाल ही हैं।`);
-  else say("");
-  si=0;sscore=0;sname=myName();
-  show("solo-game");soloQ();
+  sq=parse(subject(),model());
+  si=0;sscore=0;sname=myName();sStart=Date.now();
+  say("");show("solo-game");
+  clearInterval(gTimer);
+  $("stotal").textContent="⏱ 0:00";
+  gTimer=setInterval(()=>$("stotal").textContent="⏱ "+mmss(Date.now()-sStart),1000);
+  soloQ();
 };
 
 function soloQ(){
   clearInterval(sTimer);answered=false;
-  if(si>=sq.length)return soloFinish();
+  if(si>=sq.length){clearInterval(gTimer);return soloFinish()}
   const x=sq[si];
-  $("sn").textContent=sname;
   $("sscore").textContent="अंक: "+sscore;
-  $("sqno").textContent=`${x.s} ${si+1}/${sq.length}`;
+  $("sqno").textContent=`सवाल ${si+1}/${sq.length}`;
   $("sq").textContent=x.q;$("sstate").textContent="";$("sopts").innerHTML="";
   x.o.forEach((t,i)=>{
     const b=document.createElement("button");
-    b.textContent=t;b.onclick=()=>soloAnswer(i);
+    b.textContent=t;b.onclick=()=>soloReveal(i);
     $("sopts").append(b);
   });
   sLeft=60;
@@ -190,11 +222,11 @@ function soloQ(){
   sTimer=setInterval(()=>{
     sLeft--;
     $("stime").textContent=`⏱ 0:${String(Math.max(0,sLeft)).padStart(2,"0")}`;
-    if(sLeft<=0){clearInterval(sTimer);soloAnswer(-1)}
+    if(sLeft<=0){clearInterval(sTimer);soloReveal(-1)}
   },1000);
 }
 
-function soloAnswer(i){
+function soloReveal(i){
   if(answered)return;
   answered=true;clearInterval(sTimer);
   const x=sq[si],btns=[...$("sopts").children];
@@ -203,17 +235,20 @@ function soloAnswer(i){
     if(k===x.a)b.classList.add("ok");
     else if(k===i)b.classList.add("wrong");
   });
-  if(i===x.a){sscore+=10;$("sstate").textContent="सही! +10 अंक";}
+  if(i===x.a){sscore+=1;$("sstate").textContent="सही! +1 अंक";}
   else $("sstate").textContent=(i<0?"समय समाप्त। ":"गलत। ")+"सही जवाब: "+x.o[x.a];
   $("sscore").textContent="अंक: "+sscore;
-  si++;
-  setTimeout(soloQ,2000);
 }
+
+$("next").onclick=()=>{
+  if(!answered){answered=true;clearInterval(sTimer)}
+  si++;soloQ();
+};
 
 function soloFinish(){
   show("solo-end");
   $("sres").textContent=`${sname}, आपके कुल अंक: ${sscore}`;
-  $("sfinal").textContent=`कुल ${sq.length} सवाल, अधिकतम ${sq.length*10} अंक`;
+  $("sfinal").textContent=`कुल ${sq.length} सवाल, खेलने का समय ${mmss(Date.now()-sStart)}`;
 }
 
 /* ========== दोस्त के साथ (Firebase) ========== */
@@ -229,9 +264,7 @@ signInAnonymously(getAuth(app)).then(c=>{
 }).catch(fail);
 
 $("create").onclick=async()=>{
-  const sub=subject(),n=count();
-  const qs=build(sub,n);
-  if(qs.length<n)say(`इस विषय में ${qs.length} सवाल ही हैं।`);
+  const qs=parse(subject(),model());
   $("create").disabled=true;
   try{
     for(let i=0;i<5;i++){
@@ -285,7 +318,7 @@ async function scores(upto){
         const s=await getDoc(ansRef(q,ids[p]));
         got[key]=s.exists()?s.data().choice:-1;
       }
-      if(got[key]===room.qs[q].a)total[p]+=10;
+      if(got[key]===room.qs[q].a)total[p]+=1;
     }catch(e){fail(e)}
   }
   return total;
@@ -298,7 +331,7 @@ function question(){
   const n=cur,x=room.qs[n];
   show("game");say("");
   scores(n).then(t=>names().forEach((nm,i)=>$("s"+i).textContent=nm+": "+t[i]));
-  $("qno").textContent=`${x.s} ${n+1}/${room.qs.length}`;
+  $("qno").textContent=`सवाल ${n+1}/${room.qs.length}`;
   $("q").textContent=x.q;$("state").textContent="";$("opts").innerHTML="";
   x.o.forEach((text,i)=>{
     const b=document.createElement("button");
