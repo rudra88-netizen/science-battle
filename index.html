@@ -1,1 +1,107 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Science Battle</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef3ff;--card:#fff;--ink:#14213d;--a:#2747d9;--ok:#13804b;--no:#c2362f}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1530;--card:#1a2448;--ink:#eef1ff;--a:#5b7bff}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif}
+main{max-width:520px;margin:auto;padding:16px}
+h1{font-size:2rem;margin:.3em 0;border-bottom:6px solid var(--a)}
+section{background:var(--card);border-radius:12px;padding:16px}
+input,button{font:inherit;box-sizing:border-box;width:100%;padding:12px;margin:5px 0;border-radius:8px;border:2px solid var(--a);background:var(--card);color:var(--ink)}
+button{cursor:pointer}.main{background:var(--a);color:#fff}
+.subs label{display:inline-block;width:48%;padding:4px 0}.subs input{width:auto}
+.bar{display:flex;justify-content:space-between;font-weight:700}
+.pick{background:var(--a);color:#fff}[hidden]{display:none}
+#msg{color:var(--no);min-height:1.5em}
+</style>
+</head>
+<body>
+<main>
+<h1>⚔️ Science Battle</h1>
+<div id="msg">जुड़ रहा है...</div>
+<section id="home">
+  <input id="name" placeholder="अपना नाम" maxlength="15">
+  <p>विषय चुनें</p><div class="subs" id="subs"></div>
+  <p>सवालों की संख्या (10, 20, 30, 50 या खुद लिखें)</p>
+  <input id="count" type="number" min="1" max="100" value="10" list="n">
+  <datalist id="n"><option>10<option>20<option>30<option>50</datalist>
+  <button class="main" id="create" disabled>Room बनाएँ</button>
+  <hr>
+  <input id="code" placeholder="Room Code" inputmode="numeric" maxlength="6">
+  <button id="join" disabled>Room में शामिल हों</button>
+</section>
+<section id="wait" hidden>
+  <p>दोस्त को यह Room Code भेजें:</p><h1 id="show"></h1><p>दूसरे खिलाड़ी का इंतज़ार...</p>
+</section>
+<section id="game" hidden>
+  <div class="bar"><span id="s0"></span><span id="s1"></span></div>
+  <div class="bar"><span id="qno"></span><span id="time"></span></div>
+  <h2 id="q"></h2><div id="opts"></div><p id="state"></p>
+</section>
+<section id="end" hidden>
+  <h2 id="winner"></h2><p id="final"></p>
+  <button class="main" onclick="localStorage.removeItem('room');location.reload()">नया मुकाबला</button>
+</section>
+</main>
 
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,signInAnonymously} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,doc,getDoc,getDocFromServer,setDoc,onSnapshot,runTransaction,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+// ▼▼ यहाँ अपना Firebase config डालें ▼▼
+const firebaseConfig = {
+  apiKey: "AIzaSyD9D04rIUSG3j3YwI6z2cV7KeDrrDnTdXk",
+  authDomain: "science-battle-430e6.firebaseapp.com",
+  projectId: "science-battle-430e6",
+  storageBucket: "science-battle-430e6.firebasestorage.app",
+  messagingSenderId: "412046644858",
+  appId: "1:412046644858:web:64762663823664eb078dc3"
+};
+// ▲▲ ▲▲
+
+const BANK={
+"भौतिक विज्ञान":`बल का SI मात्रक?|न्यूटन|जूल|वाट|पास्कल
+ऊर्जा का SI मात्रक?|जूल|न्यूटन|वोल्ट|ओम
+प्रतिरोध का मात्रक?|ओम|एम्पियर|वोल्ट|वाट
+निर्वात में प्रकाश की चाल लगभग?|3×10⁸ m/s|3×10⁶ m/s|340 m/s|3×10¹⁰ m/s
+शक्ति का मात्रक?|वाट|जूल|न्यूटन|हर्ट्ज़
+इनमें सदिश राशि कौन-सी है?|वेग|चाल|द्रव्यमान|तापमान
+F = ?|m × a|m / a|m + a|a / m
+आवृत्ति का मात्रक?|हर्ट्ज़|मीटर|सेकंड|कूलॉम
+ध्वनि किसमें नहीं चल सकती?|निर्वात|पानी|लोहा|हवा
+विद्युत धारा मापने का यंत्र?|अमीटर|वोल्टमीटर|थर्मामीटर|बैरोमीटर`,
+"रसायन विज्ञान":`पानी का सूत्र?|H₂O|CO₂|H₂O₂|O₂
+साधारण नमक का सूत्र?|NaCl|KCl|NaOH|HCl
+सोने का प्रतीक?|Au|Ag|Go|Gd
+उदासीन विलयन का pH (25°C)?|7|0|1|14
+कार्बन का परमाणु क्रमांक?|6|12|8|14
+पौधे कौन-सी गैस लेते हैं?|CO₂|O₂|N₂|H₂
+अम्ल नीले लिटमस को करता है?|लाल|हरा|पीला|सफ़ेद
+सबसे हल्का तत्व?|हाइड्रोजन|हीलियम|ऑक्सीजन|लिथियम
+लोहे का प्रतीक?|Fe|Ir|I|Lo
+ऋण आवेश वाला कण?|इलेक्ट्रॉन|प्रोटॉन|न्यूट्रॉन|नाभिक`,
+"जीव विज्ञान":`कोशिका का पावरहाउस?|माइटोकॉन्ड्रिया|राइबोसोम|केन्द्रक|लाइसोसोम
+प्रकाश संश्लेषण कहाँ होता है?|क्लोरोप्लास्ट|माइटोकॉन्ड्रिया|केन्द्रक|रिक्तिका
+रक्त को पंप करने वाला अंग?|हृदय|फेफड़ा|यकृत|गुर्दा
+लाल रक्त कोशिका में क्या होता है?|हीमोग्लोबिन|क्लोरोफिल|केराटिन|इंसुलिन
+DNA मुख्यतः कहाँ होता है?|केन्द्रक|कोशिका भित्ति|राइबोसोम|झिल्ली
+इंसुलिन कौन बनाता है?|अग्न्याशय|यकृत|गुर्दा|प्लीहा
+वयस्क मनुष्य में हड्डियाँ?|206|300|106|250
+रक्त छानने वाला अंग?|गुर्दा|हृदय|आमाशय|फेफड़ा
+पौधे में पानी ले जाता है?|ज़ाइलम|फ्लोएम|स्टोमेटा|कैम्बियम
+विटामिन C की कमी से रोग?|स्कर्वी|रिकेट्स|बेरीबेरी|रतौंधी`,
+"हिंदी":`'सूर्य' का पर्यायवाची?|दिनकर|निशाकर|जलज|पवन
+'दिन' का विलोम?|रात|सुबह|शाम|प्रकाश
+'लड़का' का बहुवचन?|लड़के|लड़की|लड़कपन|लड़कियाँ
+संज्ञा के बदले आने वाला शब्द?|सर्वनाम|विशेषण|क्रिया|अव्यय
+'विद्यालय' का संधि-विच्छेद?|विद्या + आलय|विद्य + आलय|विद + यालय|विद्या + लय
+'नौ दो ग्यारह होना' का अर्थ?|भाग जाना|गिनती करना|खुश होना|लड़ना
+'कमल' का पर्यायवाची?|पंकज|नीरद|गगन|अनल
+'अमृत' का विलोम?|विष|सुधा|जल|दूध
+हिंदी किस लिपि में लिखी जाती है?|देवनागरी|रोमन|गुरुमुखी|ब्राह्मी
+'वह धीरे चलता है' में क्रिया-विशेषण?|धीरे|वह|चलता|है`,
