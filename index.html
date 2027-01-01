@@ -105,3 +105,174 @@ DNA मुख्यतः कहाँ होता है?|केन्द्�
 'अमृत' का विलोम?|विष|सुधा|जल|दूध
 हिंदी किस लिपि में लिखी जाती है?|देवनागरी|रोमन|गुरुमुखी|ब्राह्मी
 'वह धीरे चलता है' में क्रिया-विशेषण?|धीरे|वह|चलता|है`,
+"अंग्रेजी":`Plural of "child"?|children|childs|childes|childrens
+Past tense of "go"?|went|goed|gone|going
+Opposite of "ancient"?|modern|old|early|past
+Synonym of "happy"?|joyful|angry|tired|weak
+She ___ to school daily.|goes|go|going|gone
+___ apple a day keeps the doctor away.|An|A|The|No
+Which word is a noun?|honesty|quickly|bright|run
+Comparative of "good"?|better|gooder|best|more good
+He is good ___ math.|at|on|to|of
+Correct spelling?|receive|recieve|receeve|receve`};
+const SUBJECTS=["गणित",...Object.keys(BANK)];
+
+const $=id=>document.getElementById(id);
+const say=t=>$("msg").textContent=t;
+const fail=e=>say("समस्या: "+(e.code||e.message));
+const show=id=>["home","wait","game","end"].forEach(s=>$(s).hidden=s!==id);
+$("subs").innerHTML=SUBJECTS.map((s,i)=>`<label><input type="radio" name="sub" value="${s}" ${i?"":"checked"}> ${s}</label>`).join("");
+
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+const rnd=(a,b)=>a+Math.floor(Math.random()*(b-a+1));
+function mathQ(){
+  const a=rnd(3,30),b=rnd(3,15),t=rnd(0,2);
+  const r=[a+b*a,a*b,a][t];
+  const text=[`${a} + ${b} × ${a} = ?`,`${a} × ${b} = ?`,`${a*b} ÷ ${b} = ?`][t];
+  return [text,r,r+b,r-2,r+1].map(String);
+}
+function build(subs,n){
+  let pool=[];
+  subs.forEach(s=>{if(BANK[s])BANK[s].split("\n").forEach(l=>pool.push([s,...l.split("|")]))});
+  if(subs.includes("गणित"))for(let i=0;i<Math.ceil(n/subs.length)||pool.length<n;i++)pool.push(["गणित",...mathQ()]);
+  return shuffle(pool).slice(0,n).map(([s,q,right,...w])=>{
+    const o=shuffle([right,...w]);
+    return {s,q,o,a:o.indexOf(right)};
+  });
+}
+
+const app=initializeApp(firebaseConfig),db=getFirestore(app);
+let uid,code,room,offset=0,cur=-1,mine=null,unsub=[];
+const roomRef=()=>doc(db,"rooms",code);
+const ansRef=(q,u)=>doc(db,"rooms",code,"answers",q+"_"+u);
+
+signInAnonymously(getAuth(app)).then(c=>{
+  uid=c.user.uid;say("");$("create").disabled=$("join").disabled=false;
+  $("code").value=localStorage.getItem("room")||"";
+}).catch(fail);
+
+const myName=()=>$("name").value.trim()||"खिलाड़ी";
+
+$("create").onclick=async()=>{
+  const subs=[...document.querySelectorAll("#subs input:checked")].map(x=>x.value);
+  if(!subs.length)return say("कम से कम एक विषय चुनें।");
+  const qs=build(subs,Math.min(100,Math.max(1,+$("count").value||10)));
+  if(qs.length<+$("count").value)say(`इन विषयों में ${qs.length} सवाल ही हैं।`);
+  $("create").disabled=true;
+  try{
+    for(let i=0;i<5;i++){
+      code=String(rnd(100000,999999));
+      if(!(await getDoc(roomRef())).exists())break;
+    }
+    await setDoc(roomRef(),{host:uid,hostName:myName(),guest:null,guestName:"",status:"waiting",current:0,startedAt:null,qs});
+    enter();
+  }catch(e){$("create").disabled=false;fail(e)}
+};
+
+$("join").onclick=async()=>{
+  code=$("code").value.trim();
+  if(!/^\d{6}$/.test(code))return say("6 अंकों का Room Code लिखें।");
+  try{
+    await runTransaction(db,async t=>{
+      const s=await t.get(roomRef());
+      if(!s.exists())throw new Error("Room नहीं मिला");
+      const r=s.data();
+      if(r.host===uid||r.guest===uid)return;
+      if(r.guest)throw new Error("Room भर चुका है");
+      t.update(roomRef(),{guest:uid,guestName:myName(),status:"playing",startedAt:serverTimestamp()});
+    });
+    enter();
+  }catch(e){fail(e)}
+};
+
+async function enter(){
+  localStorage.setItem("room",code);
+  $("show").textContent=code;show("wait");
+  try{
+    const t=doc(db,"rooms",code,"time",uid);
+    await setDoc(t,{at:serverTimestamp()});
+    offset=(await getDocFromServer(t)).data().at.toMillis()-Date.now();
+  }catch(e){fail(e)}
+  onSnapshot(roomRef(),s=>{
+    if(s.metadata.hasPendingWrites)return;
+    room=s.data();
+    if(room.status==="done"){unsub.forEach(f=>f());finish();}
+    else if(room.status==="playing"&&room.current!==cur)question();
+  },fail);
+}
+
+const got={};
+async function scores(upto){
+  const ids=[room.host,room.guest],total=[0,0];
+  for(let q=0;q<upto;q++)for(let p=0;p<2;p++){
+    const key=code+"_"+q+"_"+p;
+    try{
+      if(!(key in got)){
+        const s=await getDoc(ansRef(q,ids[p]));
+        got[key]=s.exists()?s.data().choice:-1;
+      }
+      if(got[key]===room.qs[q].a)total[p]+=10;
+    }catch(e){fail(e)}
+  }
+  return total;
+}
+const names=()=>[room.hostName,room.guestName];
+
+function question(){
+  unsub.forEach(f=>f());unsub=[];
+  cur=room.current;mine=null;
+  const n=cur,x=room.qs[n];
+  show("game");say("");
+  scores(n).then(t=>names().forEach((nm,i)=>$("s"+i).textContent=nm+": "+t[i]));
+  $("qno").textContent=`${x.s} ${n+1}/${room.qs.length}`;
+  $("q").textContent=x.q;$("state").textContent="";$("opts").innerHTML="";
+  x.o.forEach((text,i)=>{
+    const b=document.createElement("button");
+    b.textContent=text;
+    b.onclick=()=>setDoc(ansRef(n,uid),{q:n,uid,choice:i}).catch(fail);
+    $("opts").append(b);
+  });
+  let watching=false;
+  unsub.push(onSnapshot(ansRef(n,uid),s=>{
+    if(!s.exists())return;
+    mine=s.data().choice;
+    [...$("opts").children].forEach((b,i)=>{b.disabled=true;b.classList.toggle("pick",i===mine)});
+    $("state").textContent="जवाब जमा हो गया। विरोधी का इंतज़ार...";
+    if(!s.metadata.hasPendingWrites&&!watching){
+      watching=true;
+      const other=uid===room.host?room.guest:room.host;
+      unsub.push(onSnapshot(ansRef(n,other),o=>{if(o.exists())next(n)},fail));
+    }
+  },fail));
+  const tick=()=>{
+    const left=Math.max(0,room.startedAt.toMillis()+600000-(Date.now()+offset));
+    const s=Math.ceil(left/1000);
+    $("time").textContent=`⏱ ${s/60|0}:${String(s%60).padStart(2,"0")}`;
+    if(!left){[...$("opts").children].forEach(b=>b.disabled=true);$("state").textContent="समय समाप्त।";next(n)}
+  };
+  const timer=setInterval(tick,1000);tick();
+  unsub.push(()=>clearInterval(timer));
+}
+
+let busy=false;
+async function next(n){
+  if(busy)return;busy=true;
+  try{
+    await runTransaction(db,async t=>{
+      const r=(await t.get(roomRef())).data();
+      if(r.current!==n||r.status!=="playing")return;
+      t.update(roomRef(),{current:n+1,startedAt:serverTimestamp(),status:n+1>=r.qs.length?"done":"playing"});
+    });
+  }catch(e){/* अगली कोशिश timer से होगी */}
+  busy=false;
+}
+
+async function finish(){
+  show("end");$("winner").textContent="रिजल्ट जुड़ रहा है...";
+  const t=await scores(room.qs.length),nm=names();
+  $("winner").textContent=t[0]===t[1]?"🤝 DRAW":"🏆 विजेता: "+nm[t[0]>t[1]?0:1];
+  $("final").textContent=`${nm[0]}: ${t[0]} अंक, ${nm[1]}: ${t[1]} अंक`;
+}
+</script>
+</body>
+</html>
