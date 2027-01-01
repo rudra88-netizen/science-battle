@@ -15,8 +15,10 @@ input,button{font:inherit;box-sizing:border-box;width:100%;padding:12px;margin:5
 button{cursor:pointer}.main{background:var(--a);color:#fff}
 .subs label{display:inline-block;width:48%;padding:4px 0}.subs input{width:auto}
 .bar{display:flex;justify-content:space-between;font-weight:700}
-.pick{background:var(--a);color:#fff}[hidden]{display:none}
+.pick{background:var(--a);color:#fff}.ok{background:var(--ok)!important;color:#fff!important}.wrong{background:var(--no)!important;color:#fff!important}
+[hidden]{display:none}
 #msg{color:var(--no);min-height:1.5em}
+.sep{margin:14px 0 4px;font-weight:700}
 </style>
 </head>
 <body>
@@ -29,11 +31,24 @@ button{cursor:pointer}.main{background:var(--a);color:#fff}
   <p>सवालों की संख्या (10, 20, 30, 50 या खुद लिखें)</p>
   <input id="count" type="number" min="1" max="100" value="10" list="n">
   <datalist id="n"><option>10<option>20<option>30<option>50</datalist>
-  <button class="main" id="create" disabled>Room बनाएँ</button>
+  <button class="main" id="solo">अकेले खेलें (हर सवाल 1 मिनट)</button>
   <hr>
+  <p class="sep">दोस्त के साथ (हर सवाल 10 मिनट)</p>
+  <button class="main" id="create" disabled>Room बनाएँ</button>
   <input id="code" placeholder="Room Code" inputmode="numeric" maxlength="6">
   <button id="join" disabled>Room में शामिल हों</button>
 </section>
+
+<section id="solo-game" hidden>
+  <div class="bar"><span id="sn"></span><span id="sscore"></span></div>
+  <div class="bar"><span id="sqno"></span><span id="stime"></span></div>
+  <h2 id="sq"></h2><div id="sopts"></div><p id="sstate"></p>
+</section>
+<section id="solo-end" hidden>
+  <h2 id="sres"></h2><p id="sfinal"></p>
+  <button class="main" onclick="location.reload()">नया खेल</button>
+</section>
+
 <section id="wait" hidden>
   <p>दोस्त को यह Room Code भेजें:</p><h1 id="show"></h1><p>दूसरे खिलाड़ी का इंतज़ार...</p>
 </section>
@@ -120,44 +135,103 @@ const SUBJECTS=["गणित",...Object.keys(BANK)];
 const $=id=>document.getElementById(id);
 const say=t=>$("msg").textContent=t;
 const fail=e=>say("समस्या: "+(e.code||e.message));
-const show=id=>["home","wait","game","end"].forEach(s=>$(s).hidden=s!==id);
+const show=id=>["home","wait","game","end","solo-game","solo-end"].forEach(s=>$(s).hidden=s!==id);
 $("subs").innerHTML=SUBJECTS.map((s,i)=>`<label><input type="radio" name="sub" value="${s}" ${i?"":"checked"}> ${s}</label>`).join("");
 
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 const rnd=(a,b)=>a+Math.floor(Math.random()*(b-a+1));
+const myName=()=>$("name").value.trim()||"खिलाड़ी";
+const subject=()=>document.querySelector("#subs input:checked").value;
+const count=()=>Math.min(100,Math.max(1,+$("count").value||10));
+
 function mathQ(){
   const a=rnd(3,30),b=rnd(3,15),t=rnd(0,2);
   const r=[a+b*a,a*b,a][t];
   const text=[`${a} + ${b} × ${a} = ?`,`${a} × ${b} = ?`,`${a*b} ÷ ${b} = ?`][t];
   return [text,r,r+b,r-2,r+1].map(String);
 }
-function build(subs,n){
+function build(sub,n){
   let pool=[];
-  subs.forEach(s=>{if(BANK[s])BANK[s].split("\n").forEach(l=>pool.push([s,...l.split("|")]))});
-  if(subs.includes("गणित"))for(let i=0;i<Math.ceil(n/subs.length)||pool.length<n;i++)pool.push(["गणित",...mathQ()]);
+  if(BANK[sub])BANK[sub].split("\n").forEach(l=>pool.push([sub,...l.split("|")]));
+  else for(let i=0;i<n;i++)pool.push([sub,...mathQ()]);
   return shuffle(pool).slice(0,n).map(([s,q,right,...w])=>{
     const o=shuffle([right,...w]);
     return {s,q,o,a:o.indexOf(right)};
   });
 }
 
+/* ========== अकेले खेलें (Firebase नहीं चाहिए) ========== */
+let sq=[],si=0,sscore=0,sTimer,sLeft,answered=false,sname="";
+
+$("solo").onclick=()=>{
+  const n=count();
+  sq=build(subject(),n);
+  if(sq.length<n)say(`इस विषय में ${sq.length} सवाल ही हैं।`);
+  else say("");
+  si=0;sscore=0;sname=myName();
+  show("solo-game");soloQ();
+};
+
+function soloQ(){
+  clearInterval(sTimer);answered=false;
+  if(si>=sq.length)return soloFinish();
+  const x=sq[si];
+  $("sn").textContent=sname;
+  $("sscore").textContent="अंक: "+sscore;
+  $("sqno").textContent=`${x.s} ${si+1}/${sq.length}`;
+  $("sq").textContent=x.q;$("sstate").textContent="";$("sopts").innerHTML="";
+  x.o.forEach((t,i)=>{
+    const b=document.createElement("button");
+    b.textContent=t;b.onclick=()=>soloAnswer(i);
+    $("sopts").append(b);
+  });
+  sLeft=60;
+  $("stime").textContent="⏱ 1:00";
+  sTimer=setInterval(()=>{
+    sLeft--;
+    $("stime").textContent=`⏱ 0:${String(Math.max(0,sLeft)).padStart(2,"0")}`;
+    if(sLeft<=0){clearInterval(sTimer);soloAnswer(-1)}
+  },1000);
+}
+
+function soloAnswer(i){
+  if(answered)return;
+  answered=true;clearInterval(sTimer);
+  const x=sq[si],btns=[...$("sopts").children];
+  btns.forEach((b,k)=>{
+    b.disabled=true;
+    if(k===x.a)b.classList.add("ok");
+    else if(k===i)b.classList.add("wrong");
+  });
+  if(i===x.a){sscore+=10;$("sstate").textContent="सही! +10 अंक";}
+  else $("sstate").textContent=(i<0?"समय समाप्त। ":"गलत। ")+"सही जवाब: "+x.o[x.a];
+  $("sscore").textContent="अंक: "+sscore;
+  si++;
+  setTimeout(soloQ,2000);
+}
+
+function soloFinish(){
+  show("solo-end");
+  $("sres").textContent=`${sname}, आपके कुल अंक: ${sscore}`;
+  $("sfinal").textContent=`कुल ${sq.length} सवाल, अधिकतम ${sq.length*10} अंक`;
+}
+
+/* ========== दोस्त के साथ (Firebase) ========== */
 const app=initializeApp(firebaseConfig),db=getFirestore(app);
-let uid,code,room,offset=0,cur=-1,mine=null,unsub=[];
+let uid,code,room,offset=0,cur=-1,unsub=[];
 const roomRef=()=>doc(db,"rooms",code);
 const ansRef=(q,u)=>doc(db,"rooms",code,"answers",q+"_"+u);
 
 signInAnonymously(getAuth(app)).then(c=>{
-  uid=c.user.uid;say("");$("create").disabled=$("join").disabled=false;
+  uid=c.user.uid;say("");
+  $("create").disabled=$("join").disabled=false;
   $("code").value=localStorage.getItem("room")||"";
 }).catch(fail);
 
-const myName=()=>$("name").value.trim()||"खिलाड़ी";
-
 $("create").onclick=async()=>{
-  const subs=[...document.querySelectorAll("#subs input:checked")].map(x=>x.value);
-  if(!subs.length)return say("कम से कम एक विषय चुनें।");
-  const qs=build(subs,Math.min(100,Math.max(1,+$("count").value||10)));
-  if(qs.length<+$("count").value)say(`इन विषयों में ${qs.length} सवाल ही हैं।`);
+  const sub=subject(),n=count();
+  const qs=build(sub,n);
+  if(qs.length<n)say(`इस विषय में ${qs.length} सवाल ही हैं।`);
   $("create").disabled=true;
   try{
     for(let i=0;i<5;i++){
@@ -220,7 +294,7 @@ const names=()=>[room.hostName,room.guestName];
 
 function question(){
   unsub.forEach(f=>f());unsub=[];
-  cur=room.current;mine=null;
+  cur=room.current;
   const n=cur,x=room.qs[n];
   show("game");say("");
   scores(n).then(t=>names().forEach((nm,i)=>$("s"+i).textContent=nm+": "+t[i]));
@@ -235,7 +309,7 @@ function question(){
   let watching=false;
   unsub.push(onSnapshot(ansRef(n,uid),s=>{
     if(!s.exists())return;
-    mine=s.data().choice;
+    const mine=s.data().choice;
     [...$("opts").children].forEach((b,i)=>{b.disabled=true;b.classList.toggle("pick",i===mine)});
     $("state").textContent="जवाब जमा हो गया। विरोधी का इंतज़ार...";
     if(!s.metadata.hasPendingWrites&&!watching){
@@ -263,7 +337,7 @@ async function next(n){
       if(r.current!==n||r.status!=="playing")return;
       t.update(roomRef(),{current:n+1,startedAt:serverTimestamp(),status:n+1>=r.qs.length?"done":"playing"});
     });
-  }catch(e){/* अगली कोशिश timer से होगी */}
+  }catch(e){}
   busy=false;
 }
 
